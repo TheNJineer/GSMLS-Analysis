@@ -198,13 +198,13 @@ class KafkaGSMLSConsumer:
                     else:
                         pass
 
-                elif ((datetime.now() - start_time) < timedelta(minutes=30)) and len(df_list) == 0:
+                elif ((datetime.now() - start_time) < timedelta(minutes=60)) and len(df_list) == 0:
 
                     print(' === WAITING FOR NEW DATA === ')
                     print(f' ==== CURRENT TIME LAPSE: {datetime.now() - start_time} ====')
                     continue
 
-                elif ((datetime.now() - start_time) < timedelta(minutes=30)) and len(df_list) > 0:
+                elif ((datetime.now() - start_time) < timedelta(minutes=60)) and len(df_list) > 0:
 
                     return self.prepare_data(df_list, prop_type), keys_list
 
