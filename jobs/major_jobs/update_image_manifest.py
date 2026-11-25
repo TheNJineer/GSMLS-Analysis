@@ -277,6 +277,7 @@ def save_data(df: pd.DataFrame, existing_data, sql_engine):
         filtered_df = filter_target_df(df, existing_data)
 
         if not filtered_df.empty:
+            print(f' ==== {len(filtered_df)} ADDITIONAL ROWS ADDED TO THE gsmls_image_manifest TABLE ==== ')
             filtered_df = assign_split_labels(filtered_df)
             filtered_df.to_sql("gsmls_image_manifest", con=sql_engine, if_exists="append", index=False)
 
