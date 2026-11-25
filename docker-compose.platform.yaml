@@ -240,7 +240,7 @@ services:
     restart: unless-stopped
 
   spark:
-    image: bitnamilegacy/spark:3.5.0
+    image: gsmls-spark:3.5.0-pyarrow12
     environment:
       SPARK_MODE: master
       SPARK_RPC_AUTHENTICATION_ENABLED: "no"
@@ -248,6 +248,8 @@ services:
       SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
       SPARK_SSL_ENABLED: "no"
       SPARK_USER: spark
+      PYSPARK_PYTHON: /opt/bitnami/python/bin/python3
+      PYARROW_IGNORE_TIMEZONE: "1"
     user: root
     networks: [airflow_network]
     ports:
@@ -265,7 +267,7 @@ services:
     restart: unless-stopped
 
   spark-worker:
-    image: bitnamilegacy/spark:3.5.0
+    image: gsmls-spark:3.5.0-pyarrow12
     environment:
       SPARK_MODE: worker
       SPARK_MASTER_URL: spark://spark:7077
@@ -276,6 +278,8 @@ services:
       SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED: "no"
       SPARK_SSL_ENABLED: "no"
       SPARK_USER: spark
+      PYSPARK_PYTHON: /opt/bitnami/python/bin/python3
+      PYARROW_IGNORE_TIMEZONE: "1"
     user: root
     networks: [airflow_network]
     volumes:
@@ -283,9 +287,8 @@ services:
       - ${AIRFLOW_PROJ_DIR:-.}/data/stage_one/parquet_files:/app/parquet_files
       - ${AIRFLOW_PROJ_DIR:-.}/logs/pyspark_logs:/opt/bitnami/spark/work
     entrypoint: >-
-      /bin/bash -c "chown -R 1001:1001 /opt/bitnami/spark/work &&
-      pip install pyarrow pandas==2.3.3 numpy==1.26.4 &&
-      /opt/bitnami/scripts/spark/entrypoint.sh /opt/bitnami/scripts/spark/run.sh"
+      /bin/bash -c "chown -R 1001:1001 /opt/bitnami/spark/work && 
+      exec /opt/bitnami/scripts/spark/entrypoint.sh /opt/bitnami/scripts/spark/run.sh"
     healthcheck:
       <<: *healthcheck-default
       test: [CMD-SHELL, "ps aux | grep -v grep | grep org.apache.spark.deploy.worker.Worker || exit 1"]
@@ -557,11 +560,14 @@ services:
     environment:
       PYTHONNOUSERSITE: "1"
       PYTHONPATH: /workspace/gsmls_core:/workspace
+      PYARROW_IGNORE_TIMEZONE: "1"
     volumes:
       - ${DEV_PROJECT_ROOT:-.}:/workspace
     env_file: [.env]
     working_dir: /workspace
-    command: [bash, -c, "pip install -e /workspace/gsmls_core && tail -f /dev/null"]
+    command: ["bash", "-c", "set -e; python -m pip install --no-deps -e /workspace/gsmls_core; python -c 'import numpy, 
+    pyarrow, pyspark.pandas; assert numpy.__version__ == \"1.26.4\"; assert pyarrow.__version__ == \"12.0.1\"; 
+    print(\"Debug Python environment validated\")'; exec tail -f /dev/null"]
     cpus: "0.50"
     mem_limit: 1g
 
