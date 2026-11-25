@@ -15,6 +15,7 @@ from kafka import KafkaProducer, KafkaConsumer
 from pymongo import MongoClient
 from dotenv import load_dotenv
 from datetime import datetime
+from datetime import timedelta
 from tqdm import tqdm
 from sqlalchemy import create_engine
 from kafka.errors import NoBrokersAvailable
@@ -183,7 +184,7 @@ def create_kafka_consumer(client_id, group_id):
         value_deserializer=lambda v: v.decode("utf-8"),
         heartbeat_interval_ms=5000,  # Send heartbeats in 5s intervals
         session_timeout_ms=45000,  # How long the consumer waits for heartbeats before considered dead: 45 secondds
-        max_poll_interval_ms=3000000,  # How long the consumer goes in between successful polls before considered "stuck": 50 minutes
+        max_poll_interval_ms=300000,  # How long the consumer goes in between successful polls before considered "stuck": 5 minutes
         max_poll_records=100,  # Max number of records pulled per poll request
     )
 
@@ -426,6 +427,13 @@ def cutoff_time(
     return finish
 
 
+def delete_log_file(filepath):
+
+        if os.path.exists(filepath):
+            os.remove(filepath)
+            print(f" ==== PERMISSION DENIED. DELETED LOG FILE: {filepath}")
+
+
 def get_filepath(usecase: str):
 
     filepaths = {
@@ -490,19 +498,28 @@ def logger_decorator(original_function):
         logger = logging.getLogger(original_function.__name__)
         logger.setLevel(logging.DEBUG)
         logger.propagate = False
+        today = datetime.today().date()
 
         if not logger.handlers:
             # Create the FileHandler() and StreamHandler() loggers
-            filepath = get_filepath("logger")
+            dir_filepath = get_filepath("logger")
             log_filepath = os.path.join(
-                filepath,
+                dir_filepath,
                 original_function.__name__
-                + " "
-                + str(datetime.today().date())
-                + ".log",
-            )
+                + " " + str(today) + ".log")
+
             initialize_log_file(log_filepath)
-            f_handler = logging.FileHandler(log_filepath)
+            try:
+                f_handler = logging.FileHandler(log_filepath)
+            except PermissionError:
+                delete_log_file(log_filepath)
+                previous_date = today - timedelta(days=1)
+                log_filepath = os.path.join(
+                    dir_filepath,
+                    original_function.__name__
+                    + " " + str(previous_date) + ".log")
+                f_handler = logging.FileHandler(log_filepath)
+
             f_handler.setLevel(logging.DEBUG)
             c_handler = TqdmLoggingHandler()
             c_handler.setLevel(logging.INFO)
