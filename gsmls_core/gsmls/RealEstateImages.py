@@ -760,17 +760,23 @@ class RealEstateImages:
     @staticmethod
     def parse_request_error(error, file_data, **kwargs):
 
-        base_url = "https://img.gsmls.com"
-        error_url_pattern = re.compile(r'url: (.*.jpg)')
-        error_type = type(error).__name__
-        image_url = error_url_pattern.search(str(error)).group(1)
-        full_url = base_url + image_url
-        idx = file_data['url'].index(full_url)
-        suspected_proxy = file_data['proxy'][idx]['pycharm_display_http']
+        try:
+            base_url = "https://img.gsmls.com"
+            error_url_pattern = re.compile(r'url: (.*.jpg)')
+            error_type = type(error).__name__
+            image_url = error_url_pattern.search(str(error)).group(1)
+            full_url = base_url + image_url
+            idx = file_data['url'].index(full_url)
+            suspected_proxy = file_data['proxy'][idx]['pycharm_display_http']
 
-        kwargs['logger'].warning(f' ==== FUTURES REQUEST ERROR! ERROR TYPE: {error_type} @ {suspected_proxy}')
+            kwargs['logger'].warning(f' ==== FUTURES REQUEST ERROR! ERROR TYPE: {error_type} @ {suspected_proxy}')
+            return full_url
 
-        return full_url
+        except AttributeError:
+
+            kwargs['logger'].warning(f' ==== FUTURES REQUEST ERROR! TYPE: UNKNOWN')
+            return None
+
 
     @staticmethod
     def prepare_data(image_list):
@@ -852,11 +858,17 @@ class RealEstateImages:
 
             except retriable_errors as e:
                 image_url = RealEstateImages.parse_request_error(e, file_data, **kwargs)
-                idx = file_data['url'].index(image_url)
-                filepath = file_data['directory'][idx]
-                response = self.single_session_request(session, image_url, retriable_errors, **kwargs)
-                if response is not None:
-                    RealEstateImages.store_image_in_aws(response, filepath, **kwargs)
+
+                if image_url is not None:
+                    idx = file_data['url'].index(image_url)
+                    filepath = file_data['directory'][idx]
+                    response = self.single_session_request(session, image_url, retriable_errors, **kwargs)
+                    if response is not None:
+                        RealEstateImages.store_image_in_aws(response, filepath, **kwargs)
+                else:
+                    kwargs['logger'].warning(f'{e}')
+                    kwargs['logger'].warning(f"==== CAPTURE ERROR ABOVE ===== ")
+                    kwargs['logger'].warning(f' ==== IMAGE DID NOT UPLOAD TO AWS S3 ==== ')
 
             except ClientError as e:
                 base_url = error_url_pattern.search(str(e)).group(1)
