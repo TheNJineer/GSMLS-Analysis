@@ -136,8 +136,8 @@ def parse_args():
     parser.add_argument("--date_str", required=True)
     parser.add_argument("--save_type", required=True)
 
-    return parser.parse_args(['--date_str', '2026-05-03T01-00Z', '--save_type', 'ground_truth'])
-    # return parser.parse_args()
+    # return parser.parse_args(['--date_str', '2026-05-03T01-00Z', '--save_type', 'ground_truth'])
+    return parser.parse_args()
 
 
 def parse_raw_data(df: pd.DataFrame):
