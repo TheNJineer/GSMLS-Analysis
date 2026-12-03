@@ -213,7 +213,7 @@ services:
     env_file:
       - ${AIRFLOW_PROJ_DIR:-.}/.env
     networks: [airflow_network]
-    ports: ["5050:80"]
+    ports: ["127.0.0.1:5050:80"]
     volumes:
       - pgadmin-user-data:/var/lib/pgadmin
       - ${AIRFLOW_PROJ_DIR:-.}/servers.json:/pgadmin4/servers.json:ro
@@ -224,20 +224,40 @@ services:
     restart: unless-stopped
 
   selenium-edge:
-    image: selenium/standalone-edge:4.13.0
+    image: selenium/standalone-edge:4.54.0-20261124
     networks: [airflow_network]
+    environment:
+      # Virtual display and remote browser monitoring
+      SE_START_XVFB: "true"
+      SE_START_VNC: "true"
+      SE_START_NO_VNC: "true"
+
+      # VNC authentication
+      SE_VNC_PASSWORD: ${SELENIUM_VNC_PASSWORD}
+
+      # Browser session management
+      SE_NODE_MAX_SESSIONS: "1"
+      SE_NODE_OVERRIDE_MAX_SESSIONS: "false"
+      SE_NODE_SESSION_TIMEOUT: "300"
     ports:
-      - "4444:4444"  # Selenium server
-      - "7900:7900"  # For viewing browser through VNC Server since container will run Selenium headless
+      # - "4444:4444"  # Selenium server
+      - "127.0.0.1:7900:7900"  # For viewing browser through VNC Server since container will run Selenium headless
     shm_size: 2g
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ${AIRFLOW_PROJ_DIR:-.}/data/stage_one/downloads:/home/seluser/downloads
     healthcheck:
       <<: *healthcheck-default
-      test: [CMD-SHELL, "curl -fsS http://localhost:4444/status | grep -q 'ready' || exit 1"]
+      test: [CMD-SHELL, "curl -fsS http://localhost:4444/status | grep -Eq '\"ready\"[[:space:]]*:[[:space:]]*true' || exit 1"]
     cpus: "1.5"
     mem_limit: 4g
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "25m"
+        max-file: "3"
 
   spark:
     image: gsmls-spark:3.5.0-pyarrow12
@@ -253,8 +273,7 @@ services:
     user: root
     networks: [airflow_network]
     ports:
-      - "8080:8080"
-      - "7077:7077"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ${AIRFLOW_PROJ_DIR:-.}/data:/workspace/data
       - ${AIRFLOW_PROJ_DIR:-.}/data/stage_one/parquet_files:/app/parquet_files
@@ -350,7 +369,7 @@ services:
     <<: [*kafka-broker, *kafka-logging]
     container_name: gsmls-broker-1
     hostname: broker-1
-    ports: ["29092:9092"]
+#    ports: ["29092:9092"]
     environment:
       <<: *kafka-env
       KAFKA_NODE_ID: 4
@@ -361,7 +380,7 @@ services:
     <<: [*kafka-broker, *kafka-logging]
     container_name: gsmls-broker-2
     hostname: broker-2
-    ports: ["39092:9092"]
+#    ports: ["39092:9092"]
     environment:
       <<: *kafka-env
       KAFKA_NODE_ID: 5
@@ -372,7 +391,7 @@ services:
     <<: [*kafka-broker, *kafka-logging]
     container_name: gsmls-broker-3
     hostname: broker-3
-    ports: ["49092:9092"]
+#    ports: ["49092:9092"]
     environment:
       <<: *kafka-env
       KAFKA_NODE_ID: 6
@@ -437,7 +456,7 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
       MONGO_INITDB_DATABASE: ${MONGO_DATABASE}
     networks: [airflow_network]
-    ports: ["27017:27017"]
+    ports: ["127.0.0.1:27017:27017"]
     volumes:
     - ${AIRFLOW_PROJ_DIR:-.}/mongodb_data:/data/db
     healthcheck:
@@ -461,7 +480,7 @@ services:
       ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USERNAME}
       ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD}
     networks: [airflow_network]
-    ports: ["8081:8081"]
+    ports: ["127.0.0.1:8081:8081"]
     depends_on:
       mongodb: {condition: service_healthy}
     restart: unless-stopped
@@ -471,7 +490,7 @@ services:
   airflow-apiserver:
     <<: *airflow-common
     command: api-server --port 8085
-    ports: ["8085:8085"]
+    ports: ["127.0.0.1:8085:8085"]
     healthcheck:
       <<: *healthcheck-default
       test: [CMD, curl, --fail, http://localhost:8085/api/v2/version]
@@ -575,7 +594,7 @@ services:
     <<: *airflow-common
     profiles: [flower]
     command: celery flower
-    ports: ["5555:5555"]
+    ports: ["127.0.0.1:5555:5555"]
     restart: unless-stopped
     cpus: "0.25"
     mem_limit: 512m
@@ -661,7 +680,7 @@ services:
       - --providers.docker.exposedbydefault=false
       - --ping=true
       - --entrypoints.web.address=:8080
-    ports: ["8090:8080"]
+    ports: ["127.0.0.1:8090:8080"]
     networks: [cvat_internal]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -714,10 +733,10 @@ services:
       dockerfile: Dockerfile
     container_name: streamlit-backend
     ports:
-      - "${BACKEND_PORT:-5000}:5000"
+      - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
     environment:
-      - API_KEY=${API_KEY:-gsmls-secret-key-2026}
-      - SECRET_KEY=${SECRET_KEY:-gsmls-dashboard-secret-key-2026}
+      - API_KEY=${FLASK_API_KEY}
+      - SECRET_KEY=${FLASK_SECRET_KEY}
       - RDS_NJTAX_URI=${RDS_NJTAX_URI}
       - RDS_NJREALTOR_URI=${RDS_NJREALTOR_URI}
       - FRED_API_KEY=${FRED_API_KEY}
@@ -735,7 +754,7 @@ services:
       start_period: 20s
     restart: unless-stopped
     cpus: "1.0"
-    mem_limit: 2g
+    mem_limit: 4g
 
   streamlit-frontend:
     build:
@@ -743,7 +762,7 @@ services:
       dockerfile: Dockerfile
     container_name: streamlit-frontend
     ports:
-      - "${FRONTEND_PORT:-8501}:8501"
+      - "127.0.0.1:${FRONTEND_PORT:-8501}:8501"
     environment:
       - API_BASE_URL=http://streamlit-backend:5000/api/v1
       - API_KEY=${API_KEY:-gsmls-secret-key-2026}
@@ -760,7 +779,7 @@ services:
       start_period: 20s
     restart: unless-stopped
     cpus: "0.5"
-    mem_limit: 1g
+    mem_limit: 4g
 
 networks:
   airflow_network:
