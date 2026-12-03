@@ -272,15 +272,19 @@ def create_selenium_webdriver(remote=True):
     if remote is True:
         # Accessing Selenium container from Docker Compose in Digital Ocean Droplet
         try:
-            ip_address = os.getenv("DIGITAL_OCEAN_IP")
+            selenium_url = os.getenv(
+                            "SELENIUM_REMOTE_URL",
+                            "http://selenium-edge:4444"
+                        )
 
-            if ip_address is None:
-                raise ValueError
         except ValueError:
             print(" ==== ENV ERROR: DIGITAL OCEAN IP NOT SUPPLIED TO DOCKER CONTAINER ==== ")
             print(" ==== LOADING INTERNAL ENVIRONMENT VARIABLES DOCUMENT ==== ")
             load_dotenv(get_filepath("env"))
-            ip_address = os.getenv("DIGITAL_OCEAN_IP")
+            selenium_url = os.getenv(
+                "SELENIUM_REMOTE_URL",
+                "http://selenium-edge:4444"
+            )
 
 
         save_location = "/home/seluser/downloads"
@@ -296,8 +300,7 @@ def create_selenium_webdriver(remote=True):
         options.add_argument(f"user-agent={custom_user_agent}")
         options.add_experimental_option("prefs", s)
 
-        return webdriver.Remote(
-            command_executor=f"http://{ip_address}:4444/wd/hub", options=options
+        return webdriver.Remote(command_executor=selenium_url, options=options
         )
 
     else:
