@@ -6,6 +6,7 @@ import requests
 import random
 import time
 import boto3
+import concurrent
 import pendulum
 import pandas as pd
 import numpy as np
@@ -645,13 +646,18 @@ class RealEstateImages:
 
     def generate_image_docs(self, batch_size=60):
 
-        for image_batch in self.fetch_mlsnums(batch_size):
+        image_batches = self.fetch_mlsnums(batch_size)
 
-            for image_doc in image_batch:
-                mls_num = image_doc["MLSNum"]
-                yield image_doc
-                check_pipeline_metadata("gsmls_download_images", prop_type_=None,
-                                        key_="last_mls", status_=mls_num)
+        if len(image_batches) > 0:
+            for image_batch in image_batches:
+
+                for image_doc in image_batch:
+                    mls_num = image_doc["MLSNum"]
+                    yield image_doc
+                    check_pipeline_metadata("gsmls_download_images", prop_type_=None,
+                                            key_="last_mls", status_=mls_num)
+        else:
+            yield None
 
     def generate_proxy(self):
 
@@ -699,7 +705,7 @@ class RealEstateImages:
         url = 'https://resi-api.iproyal.com/v1/me'
         headers = {'Authorization': f'Bearer {self.ip_api}'}
 
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=(10, 30))
 
         if response.status_code == 200:
 
@@ -713,7 +719,7 @@ class RealEstateImages:
 
         for order_num in self.latest_isp_order_num:
             url_isp = f'https://apid.iproyal.com/v1/reseller/orders/{order_num}'
-            response_isp = requests.get(url_isp, headers=headers_isp)
+            response_isp = requests.get(url_isp, headers=headers_isp, timeout=(10, 30))
 
             if response_isp.status_code == 200:
                 print(' ==== PREVIOUS ORDERS FOR ISP PROXIES ==== ')
@@ -854,7 +860,7 @@ class RealEstateImages:
                                   dynamic_ncols=True), as_completed(futures_list)):
 
             try:
-                response = future.result()
+                response = future.result(timeout=120)
 
             except retriable_errors as e:
                 image_url = RealEstateImages.parse_request_error(e, file_data, **kwargs)
@@ -875,6 +881,10 @@ class RealEstateImages:
                 kwargs['logger'].warning(f'{e}')
                 kwargs['logger'].warning(f' ==== IMAGE DID NOT UPLOAD TO AWS S3 ==== ')
                 kwargs['logger'].warning(f"MLSNUM: {kwargs['metadata']['mlsnum']} ===== URL: {base_url} ===== ")
+            except concurrent.futures.TimeoutError as e:
+                kwargs['logger'].warning(f'{e}')
+                kwargs['logger'].warning(f"==== CAPTURE ERROR ABOVE ===== ")
+                kwargs['logger'].warning(f' ==== IMAGE DID NOT UPLOAD TO AWS S3 ==== ')
             else:
                 url = response.url
                 idx = file_data['url'].index(url)
@@ -930,7 +940,7 @@ class RealEstateImages:
                 files_data['url'].append(url)
                 files_data['directory'].append(file_directory)
                 files_data['proxy'].append(proxy)
-                future = session.get(url, proxies=proxy)
+                future = session.get(url, proxies=proxy, timeout=(10, 30))
                 futures.append(future)
                 total_images += 1
                 self.total_images += 1
@@ -991,7 +1001,7 @@ class RealEstateImages:
 
         while attemps < max_retries:
             proxy = self.generate_proxy()
-            future = session.get(url, proxies=proxy)
+            future = session.get(url, proxies=proxy, timeout=(10, 30))
 
             try:
                 response = future.result()
@@ -1433,38 +1443,43 @@ class RealEstateImages:
 
         try:
             while True:
-                for _, record in zip(tqdm(range(60), desc='Records', file=sys.stderr,
-                                          dynamic_ncols=True), self.generate_image_docs()):
+                generated_image_list = self.generate_image_docs()
 
-                    assert pendulum.now(tz=timezone("America/New_York")) < cutoff_time, \
-                        f" ==== IMAGE DOWNLOAD CUTOFF TIME HAS BEEN REACHED ==== "
+                if generated_image_list is not None:
+                    for _, record in zip(tqdm(range(60), desc='Records', file=sys.stderr,
+                                              dynamic_ncols=True), generated_image_list):
 
-                    if record:
-                        # Access the Images key in the main dictionary
-                        image_dict = record["Images"]
-                        query_filter = {"MLSNum": record["MLSNum"]}
-                        kwargs['metadata'] = {
-                            'address': str(record["Address"]),
-                            'mlsnum': str(record["MLSNum"]),
-                            'town': str(record["Town"]),
-                            'prop_style': str(record["Prop_Style"]),
-                            'condition': str(record['Condition'])
-                            }
+                        assert pendulum.now(tz=timezone("America/New_York")) < cutoff_time, \
+                            f" ==== IMAGE DOWNLOAD CUTOFF TIME HAS BEEN REACHED ==== "
 
-                        # Loop through all the image categories and access each image
-                        image_list = RealEstateImages.create_image_list(image_dict)
-                        self.request_image(session, image_list, **kwargs)
-                        self.total_props += 1
-                        # Function which introduces variability between the image requests
-                        RealEstateImages.sleep_variation(len(image_list))
+                        if record:
+                            # Access the Images key in the main dictionary
+                            image_dict = record["Images"]
+                            query_filter = {"MLSNum": record["MLSNum"]}
+                            kwargs['metadata'] = {
+                                'address': str(record["Address"]),
+                                'mlsnum': str(record["MLSNum"]),
+                                'town': str(record["Town"]),
+                                'prop_style': str(record["Prop_Style"]),
+                                'condition': str(record['Condition'])
+                                }
 
-                        # If the key doesn't exist in the dictionary, create the field
-                        if record.get("Images_Downloaded", None) is None:
-                            self.collection.update_one(query_filter, outer_update_operation)
+                            # Loop through all the image categories and access each image
+                            image_list = RealEstateImages.create_image_list(image_dict)
+                            self.request_image(session, image_list, **kwargs)
+                            self.total_props += 1
+                            # Function which introduces variability between the image requests
+                            RealEstateImages.sleep_variation(len(image_list))
 
-                latest_imgs_downloaded = current_status("gsmls_download_images", None, "last_mls")
-                if latest_imgs_downloaded == max_mls:
-                    print(f' ==== NO FURTHER IMAGES TO BE DOWNLOADED ==== ')
+                            # If the key doesn't exist in the dictionary, create the field
+                            if record.get("Images_Downloaded", None) is None:
+                                self.collection.update_one(query_filter, outer_update_operation)
+
+                    latest_imgs_downloaded = current_status("gsmls_download_images", None, "last_mls")
+                    if latest_imgs_downloaded == max_mls:
+                        print(f' ==== NO FURTHER IMAGES TO BE DOWNLOADED ==== ')
+                        break
+                else:
                     break
 
         except AssertionError as e:
