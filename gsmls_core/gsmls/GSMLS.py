@@ -2,6 +2,7 @@ import boto3
 import bs4.element
 import calendar
 import chardet
+import csv
 import datetime
 import logging
 import os
@@ -360,20 +361,10 @@ class GSMLS:
         if file_ending is None:
 
             xls_df = pd.read_excel(path_to_file + ".xls", engine="xlrd")
-            encoding_type = GSMLS.detect_encoding(path_to_file + ".tsv")
-            try:
-                if encoding_type == 'utf-7':
-                    tsv_df = pd.read_table(path_to_file + ".tsv")
-                else:
-                    tsv_df = pd.read_table(path_to_file + ".tsv", encoding=encoding_type)
-            except ParserError:
-                tsv_df = pd.read_table(path_to_file + ".tsv",
-                                       on_bad_lines=lambda line: print(f" ==== BAD LINE LOCATED IN {path_to_file} ====", line, sep='\n'),
-                                       engine="python")
-            except UnicodeDecodeError as e:
-                print(f'{e}')
-                tsv_df = pd.read_table(path_to_file + ".tsv", encoding=encoding_type,
-                                       encoding_errors='replace', on_bad_lines='warn')
+            tsv_df = GSMLS.read_tsv_safely(
+                path_to_file + ".tsv",
+                logger=kwargs.get("logger")
+            )
 
             try:
                 xls_data_captured = round((len(xls_df) / kwargs["Expected_Data"]) * 100, 2)
@@ -401,20 +392,9 @@ class GSMLS:
             self.download_log["File_Type"][-1] = 'xls'
             return df
         elif file_ending == 'tsv':
-            encoding_type = GSMLS.detect_encoding(path_to_file + ".tsv")
-            try:
-                if encoding_type == 'utf-7':
-                    df = pd.read_table(path_to_file + ".tsv")
-                else:
-                    df = pd.read_table(path_to_file + ".tsv", encoding=encoding_type)
-            except ParserError:
-                df = pd.read_table(path_to_file + ".tsv",
-                                   on_bad_lines=lambda line: print(f" ==== BAD LINE LOCATED IN {path_to_file} ====", line, sep='\n'),
-                                   engine="python")
-            except UnicodeDecodeError as e:
-                print(f'{e}')
-                df = pd.read_table(path_to_file + ".tsv", encoding=encoding_type,
-                                   encoding_errors='replace', on_bad_lines='warn')
+            df = GSMLS.read_tsv_safely(
+                path_to_file + ".tsv",
+                logger=kwargs.get("logger"))
             print(f' ==== ONLY TSV FILETYPE CAPTURED FOR {kwargs["Filename"]}==== ')
             self.download_log["File_Type"][-1] = 'tsv'
             return df
@@ -1410,6 +1390,139 @@ class GSMLS:
                 counties_bar.update(1)
                 self.save_metadata()
                 kwargs["data-producer"].flush()
+
+    @staticmethod
+    def read_tsv_safely(path, logger=None):
+        """
+        Read a TSV file using progressively more tolerant parsing options.
+
+        Handles:
+        - Incorrect encoding detection
+        - Non-ASCII characters in mostly ASCII files
+        - Malformed rows
+        - Rows with too many or too few tab-separated fields
+        - Broken or unmatched quotes
+        """
+
+        detected_encoding = GSMLS.detect_encoding(path)
+        candidate_encodings = [
+            detected_encoding,
+            "utf-8-sig",
+            "utf-8",
+            "cp1252",
+            "latin1",
+        ]
+
+        # Preserve order while removing None/duplicates.
+        candidate_encodings = list(dict.fromkeys(
+            encoding for encoding in candidate_encodings if encoding
+        ))
+
+        last_exception = None
+
+        def log_warning(message):
+            if logger is not None:
+                logger.warning(message)
+
+        def get_expected_field_count(encoding_type):
+            with open(path, "r", encoding=encoding_type, errors="replace", newline="") as file_obj:
+                header_line = file_obj.readline().rstrip("\n\r")
+            return len(header_line.split("\t"))
+
+        def skip_bad_line(expected_field_count):
+            def handler(bad_line):
+                actual_field_count = len(bad_line)
+
+                log_warning(
+                    f"Skipping bad TSV line in {path}. "
+                    f"Expected {expected_field_count} fields, saw {actual_field_count}. "
+                    f"Line preview: {bad_line[:10]}"
+                )
+
+                return None
+
+            return handler
+
+        for encoding_type in candidate_encodings:
+            try:
+                return pd.read_table(
+                    path,
+                    encoding=encoding_type,
+                    dtype=str,
+                )
+
+            except (UnicodeDecodeError, ParserError) as exc:
+                last_exception = exc
+                log_warning(
+                    f"Standard TSV read failed for {path} using {encoding_type}: {exc}"
+                )
+
+            try:
+                return pd.read_table(
+                    path,
+                    encoding=encoding_type,
+                    encoding_errors="replace",
+                    engine="python",
+                    on_bad_lines="warn",
+                    dtype=str,
+                )
+
+            except (UnicodeDecodeError, ParserError) as exc:
+                last_exception = exc
+                log_warning(
+                    f"Python-engine TSV read failed for {path} using {encoding_type}: {exc}"
+                )
+
+            try:
+                return pd.read_table(
+                    path,
+                    encoding=encoding_type,
+                    encoding_errors="replace",
+                    engine="python",
+                    on_bad_lines="warn",
+                    quoting=csv.QUOTE_NONE,
+                    dtype=str,
+                )
+
+            except (UnicodeDecodeError, ParserError) as exc:
+                last_exception = exc
+                log_warning(
+                    f"Python-engine TSV read with quoting disabled failed for "
+                    f"{path} using {encoding_type}: {exc}"
+                )
+
+            try:
+                expected_field_count = get_expected_field_count(encoding_type)
+                return pd.read_table(
+                    path,
+                    encoding=encoding_type,
+                    encoding_errors="replace",
+                    engine="python",
+                    on_bad_lines=skip_bad_line(expected_field_count),
+                    quoting=csv.QUOTE_NONE,
+                    dtype=str,
+                )
+
+            except (UnicodeDecodeError, ParserError) as exc:
+                last_exception = exc
+                log_warning(
+                    f"Bad-line-skipping TSV read failed for {path} using {encoding_type}: {exc}"
+                )
+
+        try:
+            expected_field_count = get_expected_field_count("latin1")
+            return pd.read_table(
+                path,
+                encoding="latin1",
+                encoding_errors="replace",
+                engine="python",
+                on_bad_lines=skip_bad_line(expected_field_count),
+                quoting=csv.QUOTE_NONE,
+                dtype=str,
+            )
+        except Exception as exc:
+            log_warning(f"Unable to read TSV file {path}: {exc}")
+            raise last_exception or exc
 
     @staticmethod
     def reduce_df_size(df_var, step: int, **kwargs):
