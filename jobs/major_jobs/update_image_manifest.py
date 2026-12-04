@@ -222,6 +222,7 @@ def retrieve_latest_manifest(date_str: str, client):
     date_str: format YYYY-MM-DDTNN-00Z
     """
 
+    print(f' ==== RETRIEVING GSMLS IMAGE MANIFEST FROM {date_str} ==== ')
     bucket = 'amzn-s3-gsmls-propertyimages'
     # Path to the manifest.json for a specific date
     manifest_key = f'{bucket}/gsmls_database_manifests/{date_str}/manifest.json'
