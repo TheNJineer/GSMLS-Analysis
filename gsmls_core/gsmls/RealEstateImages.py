@@ -618,7 +618,7 @@ class RealEstateImages:
             ]
 
             print(f' ==== GENERATING DOCUMENT BATCH OF SIZE {batch_size} FOR IMAGE DOWNLOADS ==== ')
-            yield list(self.collection.aggregate(
+            return list(self.collection.aggregate(
                 pipeline,
                 batchSize=batch_size,
                 allowDiskUse=True))
@@ -648,16 +648,16 @@ class RealEstateImages:
 
         image_batches = self.fetch_mlsnums(batch_size)
 
-        if len(image_batches) > 0:
-            for image_batch in image_batches:
-
-                for image_doc in image_batch:
-                    mls_num = image_doc["MLSNum"]
-                    yield image_doc
-                    check_pipeline_metadata("gsmls_download_images", prop_type_=None,
-                                            key_="last_mls", status_=mls_num)
-        else:
+        if len(image_batches) == 0:
             yield None
+            return
+
+        for image_doc in image_batches:
+
+            mls_num = image_doc["MLSNum"]
+            yield image_doc
+            check_pipeline_metadata("gsmls_download_images", prop_type_=None,
+                                    key_="last_mls", status_=mls_num)
 
     def generate_proxy(self):
 
@@ -1153,8 +1153,12 @@ class RealEstateImages:
                     if key not in self.dead_ips:
                         self.dead_ips.append(key)
             except ProxyError as e:
-                print(f" ==== PROXYERROR FOR http://{proxy_auth}@{proxy} "
-                      f"DURING TEST. STATUS CODE {e.response.status_code} ==== ")
+                try:
+                    print(f" ==== PROXYERROR FOR http://{proxy_auth}@{proxy} "
+                          f"DURING TEST. STATUS CODE {e.response.status_code} ==== ")
+                except AttributeError:
+                    print(f" ==== PROXYERROR FOR http://{proxy_auth}@{proxy} "
+                          f"DURING TEST. {e} ==== ")
                 if key not in self.dead_ips:
                     self.dead_ips.append(key)
             except requests.exceptions.Timeout:
