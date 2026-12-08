@@ -100,7 +100,7 @@ def create_manifest_table():
 
 def filter_target_df(df: pd.DataFrame, existing_data: list):
 
-    return df[~df['mlsnums'].isin(existing_data)]  # Remove the rows which exist in the existing data
+    return df[~df['mlsnum'].isin(existing_data)]  # Remove the rows which exist in the existing data
 
 
 def load_aws_env():
