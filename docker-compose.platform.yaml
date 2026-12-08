@@ -744,6 +744,8 @@ services:
       - CORS_ORIGINS=*
     env_file:
       - ${AIRFLOW_PROJ_DIR:-.}/.env
+    volumes:
+      - ${AIRFLOW_PROJ_DIR:-.}/gsmls_dashboard/backend:/app
     networks:
       - airflow_network
     healthcheck:
@@ -765,7 +767,9 @@ services:
       - "127.0.0.1:${FRONTEND_PORT:-8501}:8501"
     environment:
       - API_BASE_URL=http://streamlit-backend:5000/api/v1
-      - API_KEY=${API_KEY:-gsmls-secret-key-2026}
+      - API_KEY=${API_KEY}
+    volumes:
+      - ${AIRFLOW_PROJ_DIR:-.}/gsmls_dashboard/frontend:/app
     depends_on:
       streamlit-backend:
         condition: service_healthy
