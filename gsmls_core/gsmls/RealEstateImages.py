@@ -773,7 +773,7 @@ class RealEstateImages:
             image_url = error_url_pattern.search(str(error)).group(1)
             full_url = base_url + image_url
             idx = file_data['url'].index(full_url)
-            suspected_proxy = file_data['proxy'][idx]['pycharm_display_http']
+            suspected_proxy = file_data['proxy'][idx]['https'].split('@')[1]
 
             kwargs['logger'].warning(f' ==== FUTURES REQUEST ERROR! ERROR TYPE: {error_type} @ {suspected_proxy}')
             return full_url
@@ -868,6 +868,7 @@ class RealEstateImages:
                 if image_url is not None:
                     idx = file_data['url'].index(image_url)
                     filepath = file_data['directory'][idx]
+                    print(f' ==== RETRYING IMAGE: {filepath.split("/")[-1]} ==== ')
                     response = self.single_session_request(session, image_url, retriable_errors, **kwargs)
                     if response is not None:
                         RealEstateImages.store_image_in_aws(response, filepath, **kwargs)
@@ -1066,8 +1067,16 @@ class RealEstateImages:
 
         if response.status_code == 200:
             image_data = response.content
-            kwargs['s3_client'].upload_fileobj(BytesIO(image_data), "amzn-s3-gsmls-propertyimages",
+
+            try:
+                # Check if file exists in AWS S3 bucket
+                kwargs["s3_client"].head_object(Bucket="amzn-s3-gsmls-propertyimages", Key=filepath)
+            except ClientError as e:  # File does not exist in AWS S3 Bucket
+                if e.response["Error"]["Code"] == "404":
+                    kwargs['s3_client'].upload_fileobj(BytesIO(image_data), "amzn-s3-gsmls-propertyimages",
                                                filepath, ExtraArgs={'Metadata': kwargs['metadata']})
+            else:
+                print(f' ==== FILE ALREADY EXISTS IN S3: {filepath.split("/")[-1]} ==== ')
 
     @staticmethod
     def style_type_split(style_type, prop_data):
