@@ -315,7 +315,7 @@ def stage_one(path: str):
 
     if len(starting_data) > 0:
         # Cast 'EXPIREDATE' col to pd.datetime64[ns]. Will be used to fillna in Stage Two
-        starting_data['EXPIREDATE'] = pd.to_datetime(starting_data['EXPIREDATE'])
+        starting_data['EXPIREDATE'] = pd.to_datetime(starting_data['EXPIREDATE'], errors='coerce')
         starting_data['CLOSEDDATE'] = starting_data['CLOSEDDATE'].fillna(starting_data['EXPIREDATE'])
         refined_data = starting_data.pipe(GSMLSCleaning.remove_columns)
         min_date = refined_data['LISTDATE'].min()
