@@ -1011,7 +1011,7 @@ class RealEstateImages:
 
             except error_list as e:
                 error_type = type(e).__name__
-                kwargs['logger'].warning(f'{error_base} {error_type} @ {proxy['https'].split('@')[1]}')
+                kwargs['logger'].warning(f"{error_base} {error_type} @ {proxy['https'].split('@')[1]}")
                 attemps += 1
 
         kwargs['logger'].warning(f' ==== SINGLE SESSION REQUEST ERROR MAX ATTEMPTS REACHED. {url} NOT DOWNLOADED ==== ')
